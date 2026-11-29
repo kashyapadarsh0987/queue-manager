@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Queue Manager</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root { --bg:#f4f6fb; --card:#fff; --text:#1c2333; --muted:#6b7488; --line:#e5e9f2;
+          --brand:#4f46e5; --brand-d:#4338ca; --ok:#16a34a; --warn:#d97706; --danger:#dc2626; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  button,input { font:inherit; }
+  header { background:var(--card); border-bottom:1px solid var(--line); padding:14px 24px; display:flex; align-items:center; justify-content:space-between; }
+  header h1 { font-size:18px; margin:0; } header h1 span { color:var(--brand); }
+  .btn { border:0; border-radius:8px; padding:9px 14px; cursor:pointer; font-weight:600; background:var(--brand); color:#fff; transition:.15s; }
+  .btn:hover { background:var(--brand-d); } .btn:disabled { opacity:.5; cursor:not-allowed; }
+  .btn.ghost { background:transparent; color:var(--text); border:1px solid var(--line); } .btn.ghost:hover { background:var(--bg); }
+  .btn.ok { background:var(--ok); } .btn.danger { background:transparent; color:var(--danger); border:1px solid #fecaca; } .btn.danger:hover { background:#fef2f2; }
+  .btn.sm { padding:6px 10px; font-size:13px; }
+  input { border:1px solid var(--line); border-radius:8px; padding:10px 12px; width:100%; background:#fff; }
+  input:focus { outline:2px solid #c7d2fe; border-color:var(--brand); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; }
+  .hidden { display:none !important; }
+  /* auth */
+  #auth { max-width:380px; margin:8vh auto; } #auth h2 { margin-top:0; } #auth form { display:grid; gap:12px; }
+  #auth .switch { margin-top:14px; text-align:center; color:var(--muted); font-size:14px; } #auth a { color:var(--brand); cursor:pointer; font-weight:600; }
+  /* layout */
+  #app { display:grid; grid-template-columns:280px 1fr; gap:20px; padding:20px 24px; max-width:1200px; margin:auto; }
+  @media (max-width:800px) { #app { grid-template-columns:1fr; } }
+  .qitem { display:flex; align-items:center; justify-content:space-between; padding:10px 12px; border-radius:10px; cursor:pointer; border:1px solid transparent; }
+  .qitem:hover { background:var(--bg); } .qitem.active { background:#eef2ff; border-color:#c7d2fe; }
+  .badge { background:var(--brand); color:#fff; border-radius:999px; font-size:12px; padding:2px 9px; font-weight:700; }
+  .row { display:flex; gap:8px; } .muted { color:var(--muted); font-size:14px; }
+  h3 { margin:0 0 12px; font-size:15px; }
+  .tabs { display:flex; gap:6px; margin-bottom:16px; }
+  .tab { padding:8px 16px; border-radius:8px; cursor:pointer; font-weight:600; color:var(--muted); background:transparent; border:0; }
+  .tab.active { background:#eef2ff; color:var(--brand); }
+  .tok { display:flex; align-items:center; gap:12px; padding:12px; border:1px solid var(--line); border-radius:10px; margin-bottom:8px; background:#fff; }
+  .tok .no { background:#eef2ff; color:var(--brand); font-weight:800; border-radius:8px; min-width:52px; text-align:center; padding:6px 0; }
+  .tok.serving .no { background:#dcfce7; color:var(--ok); }
+  .tok .info { flex:1; min-width:0; } .tok .info b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tok .pos { color:var(--muted); font-size:13px; width:22px; text-align:center; }
+  .empty { text-align:center; color:var(--muted); padding:24px 0; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:16px; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .stat .v { font-size:24px; font-weight:800; } .stat .l { color:var(--muted); font-size:13px; }
+  .charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); gap:16px; }
+  .chartbox { height:260px; position:relative; }
+  #toast { position:fixed; bottom:20px; right:20px; background:#1c2333; color:#fff; padding:12px 18px; border-radius:10px; opacity:0; transition:.25s; pointer-events:none; }
+  #toast.show { opacity:1; } #toast.err { background:var(--danger); }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎟️ Queue<span>Manager</span></h1>
+  <div id="userbox" class="row hidden" style="align-items:center">
+    <span class="muted" id="who"></span><button class="btn ghost sm" id="logout">Log out</button>
+  </div>
+</header>
+
+<!-- Auth -->
+<div id="auth" class="card">
+  <h2 id="authTitle">Manager login</h2>
+  <form id="authForm">
+    <input id="u" placeholder="Username" autocomplete="username" required>
+    <input id="p" type="password" placeholder="Password (min 6 chars)" autocomplete="current-password" required>
+    <button class="btn" id="authBtn">Log in</button>
+  </form>
+  <div class="switch"><span id="switchText">New here?</span> <a id="switchLink">Create an account</a></div>
+</div>
+
+<!-- App -->
+<div id="app" class="hidden">
+  <aside class="card" style="align-self:start">
+    <h3>Your queues</h3>
+    <form id="qForm" class="row" style="margin-bottom:12px">
+      <input id="qName" placeholder="New queue name" maxlength="60" required><button class="btn">Add</button>
+    </form>
+    <div id="qList"></div>
+  </aside>
+
+  <main>
+    <div id="noQueue" class="card empty">Create or select a queue to get started.</div>
+    <div id="panel" class="hidden">
+      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:12px">
+        <h2 id="qTitle" style="margin:0"></h2>
+        <button class="btn danger sm" id="delQ">Delete queue</button>
+      </div>
+      <div class="tabs">
+        <button class="tab active" data-tab="queue">Queue</button>
+        <button class="tab" data-tab="dash">Dashboard</button>
+      </div>
+
+      <section id="tabQueue">
+        <div class="card" style="margin-bottom:16px">
+          <form id="tForm" class="row">
+            <input id="tName" placeholder="Person's name" maxlength="60" required>
+            <button class="btn" style="white-space:nowrap">+ Add to queue</button>
+          </form>
+        </div>
+        <div class="card" style="margin-bottom:16px">
+          <h3>Now serving</h3><div id="serving"></div>
+        </div>
+        <div class="card">
+          <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:12px">
+            <h3 style="margin:0">Waiting (<span id="wCount">0</span>)</h3>
+            <button class="btn ok" id="serveNext">▶ Serve next</button>
+          </div>
+          <div id="waiting"></div>
+        </div>
+      </section>
+
+      <section id="tabDash" class="hidden">
+        <div class="stats" id="stats"></div>
+        <div class="charts">
+          <div class="card"><h3>Queue length over time</h3><div class="chartbox"><canvas id="cTrend"></canvas></div></div>
+          <div class="card"><h3>Wait time per token (min)</h3><div class="chartbox"><canvas id="cWaits"></canvas></div></div>
+          <div class="card"><h3>Token outcomes</h3><div class="chartbox"><canvas id="cStatus"></canvas></div></div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+let token = localStorage.getItem('qm_token'), curQ = null, tab = 'queue', mode = 'login', timer, charts = {};
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const dur = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s/60)}m ${s%60}s` : `${Math.floor(s/3600)}h ${Math.floor(s%3600/60)}m`; };
+
+function toast(msg, err) {
+  const t = $('#toast'); t.textContent = msg; t.className = 'show' + (err ? ' err' : '');
+  clearTimeout(toast.t); toast.t = setTimeout(() => (t.className = ''), 2800);
+}
+
+async function api(path, method = 'GET', body) {
+  const r = await fetch('/api' + path, {
+    method, body: body ? JSON.stringify(body) : undefined,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+  });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401 && token) { logout(); throw new Error('Session expired, please log in again'); }
+  if (!r.ok) throw new Error(d.error || 'Request failed');
+  return d;
+}
+const act = async (fn) => { try { await fn(); } catch (e) { toast(e.message, true); } };
+
+// ---------- auth ----------
+function showAuth(m) {
+  mode = m;
+  $('#authTitle').textContent = m === 'login' ? 'Manager login' : 'Create manager account';
+  $('#authBtn').textContent = m === 'login' ? 'Log in' : 'Sign up';
+  $('#switchText').textContent = m === 'login' ? 'New here?' : 'Already registered?';
+  $('#switchLink').textContent = m === 'login' ? 'Create an account' : 'Log in';
+}
+$('#switchLink').onclick = () => showAuth(mode === 'login' ? 'register' : 'login');
+$('#authForm').onsubmit = (e) => { e.preventDefault(); act(async () => {
+  const d = await api('/' + mode, 'POST', { username: $('#u').value, password: $('#p').value });
+  token = d.token; localStorage.setItem('qm_token', token); localStorage.setItem('qm_user', d.username);
+  $('#p').value = ''; enterApp();
+}); };
+function logout() {
+  token = null; curQ = null; clearInterval(timer);
+  localStorage.removeItem('qm_token'); localStorage.removeItem('qm_user');
+  $('#auth').classList.remove('hidden'); $('#app').classList.add('hidden'); $('#userbox').classList.add('hidden');
+}
+$('#logout').onclick = logout;
+
+function enterApp() {
+  $('#auth').classList.add('hidden'); $('#app').classList.remove('hidden'); $('#userbox').classList.remove('hidden');
+  $('#who').textContent = '👤 ' + (localStorage.getItem('qm_user') || '');
+  loadQueues(); clearInterval(timer); timer = setInterval(() => { loadQueues(); refresh(); }, 5000);
+}
+
+// ---------- queues ----------
+async function loadQueues() {
+  const qs = await api('/queues').catch(() => null);
+  if (!qs) return;
+  if (curQ && !qs.find((q) => q.id === curQ)) curQ = null;
+  $('#qList').innerHTML = qs.length ? qs.map((q) => `
+    <div class="qitem ${q.id === curQ ? 'active' : ''}" data-id="${q.id}">
+      <span>${esc(q.name)}</span><span class="badge">${q.waiting}</span></div>`).join('')
+    : '<div class="muted">No queues yet.</div>';
+  document.querySelectorAll('.qitem').forEach((el) => (el.onclick = () => selectQueue(+el.dataset.id)));
+  $('#noQueue').classList.toggle('hidden', !!curQ); $('#panel').classList.toggle('hidden', !curQ);
+}
+function selectQueue(id) { curQ = id; loadQueues(); refresh(); }
+$('#qForm').onsubmit = (e) => { e.preventDefault(); act(async () => {
+  const q = await api('/queues', 'POST', { name: $('#qName').value });
+  $('#qName').value = ''; toast('Queue created'); curQ = q.id; await loadQueues(); refresh();
+}); };
+$('#delQ').onclick = () => confirm('Delete this queue and all its tokens?') && act(async () => {
+  await api('/queues/' + curQ, 'DELETE'); curQ = null; toast('Queue deleted'); loadQueues();
+});
+
+// ---------- tabs ----------
+document.querySelectorAll('.tab').forEach((b) => (b.onclick = () => {
+  tab = b.dataset.tab;
+  document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
+  $('#tabQueue').classList.toggle('hidden', tab !== 'queue'); $('#tabDash').classList.toggle('hidden', tab !== 'dash');
+  refresh();
+}));
+const refresh = () => curQ && (tab === 'queue' ? loadTokens() : loadAnalytics());
+
+// ---------- tokens ----------
+async function loadTokens() {
+  const id = curQ, d = await api(`/queues/${id}/tokens`).catch(() => null);
+  if (!d || id !== curQ) return;
+  $('#qTitle').textContent = d.queue.name;
+  $('#wCount').textContent = d.waiting.length;
+  $('#serveNext').disabled = !d.waiting.length;
+  $('#serving').innerHTML = d.serving.length ? d.serving.map((t) => `
+    <div class="tok serving"><div class="no">#${t.number}</div>
+      <div class="info"><b>${esc(t.name)}</b><span class="muted">Serving for ${dur(d.now - t.started_at)}</span></div>
+      <button class="btn ok sm" data-done="${t.id}">✔ Complete</button></div>`).join('')
+    : '<div class="empty">Nobody is being served.</div>';
+  $('#waiting').innerHTML = d.waiting.length ? d.waiting.map((t, i) => `
+    <div class="tok"><div class="pos">${i + 1}</div><div class="no">#${t.number}</div>
+      <div class="info"><b>${esc(t.name)}</b><span class="muted">Waiting ${dur(d.now - t.created_at)}</span></div>
+      <button class="btn ghost sm" data-up="${t.id}" ${i === 0 ? 'disabled' : ''} title="Move up">▲</button>
+      <button class="btn ghost sm" data-down="${t.id}" ${i === d.waiting.length - 1 ? 'disabled' : ''} title="Move down">▼</button>
+      <button class="btn danger sm" data-cancel="${t.id}">Cancel</button></div>`).join('')
+    : '<div class="empty">The queue is empty.</div>';
+}
+$('#tForm').onsubmit = (e) => { e.preventDefault(); act(async () => {
+  const t = await api(`/queues/${curQ}/tokens`, 'POST', { name: $('#tName').value });
+  $('#tName').value = ''; toast(`Token #${t.number} created`); loadTokens(); loadQueues();
+}); };
+$('#serveNext').onclick = () => act(async () => {
+  const t = await api(`/queues/${curQ}/serve-next`, 'POST'); toast(`Now serving #${t.number} – ${t.name}`); loadTokens(); loadQueues();
+});
+$('#tabQueue').onclick = (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset;
+  act(async () => {
+    if (d.up) await api(`/tokens/${d.up}/move`, 'POST', { direction: 'up' });
+    else if (d.down) await api(`/tokens/${d.down}/move`, 'POST', { direction: 'down' });
+    else if (d.done) await api(`/tokens/${d.done}/complete`, 'POST');
+    else if (d.cancel) { if (!confirm('Cancel this token?')) return; await api(`/tokens/${d.cancel}/cancel`, 'POST'); toast('Token cancelled'); }
+    else return;
+    loadTokens(); loadQueues();
+  });
+};
+
+// ---------- dashboard ----------
+function chart(id, type, data, options = {}) {
+  if (charts[id]) { charts[id].data = data; charts[id].update(); return; }
+  charts[id] = new Chart($('#' + id), { type, data, options: { responsive: true, maintainAspectRatio: false, animation: false, ...options } });
+}
+async function loadAnalytics() {
+  const id = curQ, a = await api(`/queues/${id}/analytics`).catch(() => null);
+  if (!a || id !== curQ) return;
+  const cards = [['In queue now', a.currentLength], ['Peak length', a.peakLength], ['Avg wait', dur(a.avgWaitMs)],
+    ['Longest wait', dur(a.maxWaitMs)], ['Avg service time', dur(a.avgServiceMs)], ['Served', a.served], ['Cancelled', a.cancelled]];
+  $('#stats').innerHTML = cards.map(([l, v]) => `<div class="stat"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+  Object.values(charts).forEach((c) => c.destroy()); charts = {};  // fresh charts when switching queues
+  const scale = { y: { beginAtZero: true, ticks: { precision: 0 } } };
+  chart('cTrend', 'line', {
+    labels: a.trend.map((e) => new Date(e.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })),
+    datasets: [{ label: 'Waiting', data: a.trend.map((e) => e.length), borderColor: '#4f46e5', backgroundColor: 'rgba(79,70,229,.12)', fill: true, stepped: true, tension: 0 }],
+  }, { scales: scale, plugins: { legend: { display: false } } });
+  chart('cWaits', 'bar', {
+    labels: a.recentWaits.map((w) => '#' + w.number),
+    datasets: [{ label: 'Wait (min)', data: a.recentWaits.map((w) => +(w.waitMs / 60000).toFixed(2)), backgroundColor: '#818cf8' }],
+  }, { scales: { y: { beginAtZero: true } }, plugins: { legend: { display: false } } });
+  const s = a.statusCounts;
+  chart('cStatus', 'doughnut', {
+    labels: ['Waiting', 'Serving', 'Served', 'Cancelled'],
+    datasets: [{ data: [s.waiting, s.serving, s.served, s.cancelled], backgroundColor: ['#f59e0b', '#22c55e', '#4f46e5', '#ef4444'] }],
+  });
+}
+
+// ---------- boot ----------
+showAuth('login');
+if (token) enterApp();
+</script>
+</body>
+</html>
